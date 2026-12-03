@@ -7,12 +7,14 @@
 </head>
 <body>
 <script>
-let scn, player, target, dark, light, key, door, msg;
+let scn, player, target, dark, light, key, door, msg, ghost, glow, msgTimer;
 let hasKey = false, opened = false, flicker = false, msgLock = false;
+let ghostOn = false, dead = false, revealing = false;
 
 function show(t) {
   msg.setText(t);
-  scn.time.delayedCall(4000, () => msg.setText(''));
+  if (msgTimer) msgTimer.remove();
+  msgTimer = scn.time.delayedCall(4000, () => msg.setText(''));
 }
 
 function rumble() {
@@ -40,6 +42,7 @@ function create() {
   player = this.add.circle(180, 560, 12, 0xffcc88);
   target = new Phaser.Math.Vector2(player.x, player.y);
 
+  // torch ki roshni
   const c = this.textures.createCanvas('light', 220, 220);
   const ctx = c.getContext();
   const gr = ctx.createRadialGradient(110, 110, 10, 110, 110, 110);
@@ -53,24 +56,47 @@ function create() {
   dark = this.add.renderTexture(0, 0, 360, 640).setOrigin(0, 0).setDepth(10);
 
   msg = this.add.text(180, 600, '', {
-    fontSize: '14px', color: '#dddddd', align: 'center',
-    wordWrap: { width: 320 }
+    fontSize: '18px', color: '#ffffff', backgroundColor: '#000000',
+    align: 'center', wordWrap: { width: 320 }
   }).setOrigin(0.5).setDepth(20);
 
-  this.input.on('pointerdown', p => target.set(p.x, p.y));
+  // bhoot + uski safed roshni
+  ghost = this.add.circle(310, 540, 16, 0xcccccc).setDepth(5);
+  glow = this.add.image(310, 540, 'light').setAlpha(0.4).setDepth(11).setVisible(false);
+
+  this.input.on('pointerdown', p => {
+    if (dead) location.reload();
+    else target.set(p.x, p.y);
+  });
+
   show('Screen pe tap karke chal. Chaabi dhoondh...');
 }
 
 function update(t, dt) {
+  // bhoot peecha karta hai
+  if (ghostOn && !dead) {
+    const ga = Phaser.Math.Angle.Between(ghost.x, ghost.y, player.x, player.y);
+    ghost.x += Math.cos(ga) * 45 * dt / 1000;
+    ghost.y += Math.sin(ga) * 45 * dt / 1000;
+    if (Phaser.Math.Distance.Between(ghost.x, ghost.y, player.x, player.y) < 22) {
+      dead = true;
+      scn.cameras.main.flash(500, 200, 0, 0);
+      scn.cameras.main.shake(500, 0.03);
+      rumble();
+      show('Usne tujhe pakad liya... Tap karke dobara try kar.');
+    }
+  }
+
+  // player chalna
   const d = Phaser.Math.Distance.Between(player.x, player.y, target.x, target.y);
-  if (d > 4) {
+  if (d > 4 && !dead) {
     const a = Phaser.Math.Angle.Between(player.x, player.y, target.x, target.y);
     player.x += Math.cos(a) * 100 * dt / 1000;
     player.y += Math.sin(a) * 100 * dt / 1000;
   }
 
   // chaabi uthana
-  if (!hasKey && Phaser.Math.Distance.Between(player.x, player.y, key.x, key.y) < 30) {
+  if (!hasKey && Phaser.Math.Distance.Between(player.x, player.y, key.x, key.y) < 45) {
     hasKey = true;
     key.destroy();
     show('Ek purani zang lagi chaabi mili...');
@@ -78,12 +104,24 @@ function update(t, dt) {
       flicker = true;
       rumble();
       show('Peeche se kisi ki saans ki awaaz aayi...');
-      scn.time.delayedCall(1500, () => flicker = false);
+      scn.time.delayedCall(1500, () => {
+        flicker = false;
+        revealing = true;
+        glow.setVisible(true);
+        rumble();
+        show('Wo... wo kya tha wahan?!');
+        scn.time.delayedCall(2500, () => {
+          revealing = false;
+          glow.setVisible(false);
+          ghostOn = true;
+          show('Wo tere peeche aa raha hai! Bhaag!');
+        });
+      });
     });
   }
 
   // darwaza
-  if (!opened && Phaser.Math.Distance.Between(player.x, player.y, door.x, door.y) < 50) {
+  if (!opened && !dead && Phaser.Math.Distance.Between(player.x, player.y, door.x, door.y) < 85) {
     if (!hasKey) {
       if (!msgLock) {
         msgLock = true;
@@ -92,6 +130,7 @@ function update(t, dt) {
       }
     } else {
       opened = true;
+      ghostOn = false;
       door.setFillStyle(0x000000);
       scn.cameras.main.flash(400, 160, 0, 0);
       scn.cameras.main.shake(400, 0.02);
@@ -100,11 +139,15 @@ function update(t, dt) {
     }
   }
 
-  // torch + flicker
+  // torch + flicker + reveal
   const s = flicker ? Phaser.Math.FloatBetween(0.15, 1) : 1;
   light.setScale(s);
   dark.fill(0x000000, 0.96);
   dark.erase(light, player.x - 110 * s, player.y - 110 * s);
+  if (revealing) {
+    light.setScale(1);
+    dark.erase(light, ghost.x - 110, ghost.y - 110);
+  }
 }
 
 new Phaser.Game({
