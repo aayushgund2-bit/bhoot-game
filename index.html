@@ -7,19 +7,39 @@
 </head>
 <body>
 <script>
-let player, target, dark, light;
+let scn, player, target, dark, light, key, door, msg;
+let hasKey = false, opened = false, flicker = false, msgLock = false;
+
+function show(t) {
+  msg.setText(t);
+  scn.time.delayedCall(4000, () => msg.setText(''));
+}
+
+function rumble() {
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(70, ac.currentTime);
+  o.frequency.exponentialRampToValueAtTime(30, ac.currentTime + 1.5);
+  g.gain.setValueAtTime(0.4, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 1.5);
+  o.connect(g); g.connect(ac.destination);
+  o.start(); o.stop(ac.currentTime + 1.5);
+}
 
 function create() {
+  scn = this;
   const g = this.add.graphics();
   g.fillStyle(0x2b1d14).fillRect(0, 0, 360, 640);
   g.fillStyle(0x3d2a1c);
   for (let y = 0; y < 640; y += 40) g.fillRect(0, y, 360, 2);
-  g.fillStyle(0x5a3a22).fillRect(150, 20, 60, 90); // darwaza
+
+  door = this.add.rectangle(180, 65, 60, 90, 0x5a3a22);
+  key = this.add.rectangle(60, 300, 14, 8, 0xffd54a).setDepth(5);
 
   player = this.add.circle(180, 560, 12, 0xffcc88);
   target = new Phaser.Math.Vector2(player.x, player.y);
 
-  // torch ki roshni
   const c = this.textures.createCanvas('light', 220, 220);
   const ctx = c.getContext();
   const gr = ctx.createRadialGradient(110, 110, 10, 110, 110, 110);
@@ -32,7 +52,13 @@ function create() {
   light = this.make.image({ key: 'light' }, false).setOrigin(0);
   dark = this.add.renderTexture(0, 0, 360, 640).setOrigin(0, 0).setDepth(10);
 
+  msg = this.add.text(180, 600, '', {
+    fontSize: '14px', color: '#dddddd', align: 'center',
+    wordWrap: { width: 320 }
+  }).setOrigin(0.5).setDepth(20);
+
   this.input.on('pointerdown', p => target.set(p.x, p.y));
+  show('Screen pe tap karke chal. Chaabi dhoondh...');
 }
 
 function update(t, dt) {
@@ -42,8 +68,43 @@ function update(t, dt) {
     player.x += Math.cos(a) * 100 * dt / 1000;
     player.y += Math.sin(a) * 100 * dt / 1000;
   }
+
+  // chaabi uthana
+  if (!hasKey && Phaser.Math.Distance.Between(player.x, player.y, key.x, key.y) < 30) {
+    hasKey = true;
+    key.destroy();
+    show('Ek purani zang lagi chaabi mili...');
+    scn.time.delayedCall(3000, () => {
+      flicker = true;
+      rumble();
+      show('Peeche se kisi ki saans ki awaaz aayi...');
+      scn.time.delayedCall(1500, () => flicker = false);
+    });
+  }
+
+  // darwaza
+  if (!opened && Phaser.Math.Distance.Between(player.x, player.y, door.x, door.y) < 50) {
+    if (!hasKey) {
+      if (!msgLock) {
+        msgLock = true;
+        show('Darwaza band hai. Chaabi dhoondni padegi.');
+        scn.time.delayedCall(4000, () => msgLock = false);
+      }
+    } else {
+      opened = true;
+      door.setFillStyle(0x000000);
+      scn.cameras.main.flash(400, 160, 0, 0);
+      scn.cameras.main.shake(400, 0.02);
+      rumble();
+      show('Darwaza khul gaya... andar kuch hai. (Part 1 khatam)');
+    }
+  }
+
+  // torch + flicker
+  const s = flicker ? Phaser.Math.FloatBetween(0.15, 1) : 1;
+  light.setScale(s);
   dark.fill(0x000000, 0.96);
-  dark.erase(light, player.x - 110, player.y - 110);
+  dark.erase(light, player.x - 110 * s, player.y - 110 * s);
 }
 
 new Phaser.Game({
