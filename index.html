@@ -7,9 +7,40 @@
 </head>
 <body>
 <script>
-let scn, player, target, dark, light, key, door, msg, ghost, glow, msgTimer;
-let hasKey = false, opened = false, flicker = false, msgLock = false;
-let ghostOn = false, dead = false, revealing = false;
+const D = Phaser.Math.Distance.Between;
+
+// ===== KAMRE (naya kamra banana ho toh yahan entry add kar) =====
+const ROOMS = [
+  {
+    name: 'Dadi ka kamra',
+    floor: 0x2b1d14, line: 0x3d2a1c, tiles: false,
+    start: [180, 560],
+    item: { id: 'key', x: 60, y: 300, w: 14, h: 8, color: 0xffd54a,
+            text: 'Ek purani zang lagi chaabi mili...' },
+    door: { x: 180, y: 65, need: 'key', next: 1,
+            lockText: 'Darwaza band hai. Chaabi dhoondni padegi.' },
+    ghostStart: [310, 540], ghostSpeed: 45, reveal: 2500,
+    intro: 'Dadi ka kamra. Tap karke chal. Chaabi dhoondh...'
+  },
+  {
+    name: 'Rasoi',
+    floor: 0x3a1a14, line: 0x4d241b, tiles: true,
+    start: [180, 570],
+    item: { id: 'diya', x: 300, y: 330, w: 12, h: 12, color: 0xff9933,
+            text: 'Ek diya mila. Roshni badh gayi...' },
+    door: { x: 180, y: 65, need: 'diya', next: 'end',
+            lockText: 'Andhere mein bahar ka darwaza nahi dikhta. Diya dhoondh...' },
+    ghostStart: [50, 100], ghostSpeed: 60, reveal: 1500,
+    intro: 'Rasoi... yahan se bahar nikalna hai.'
+  }
+];
+
+let scn, player, target, dark, light, msg, ghost, glow, msgTimer;
+let floorG, item, door;
+let room = 0, picked = false, torchR = 1;
+let inv = { key: false, diya: false };
+let ghostOn = false, dead = false, revealing = false, flicker = false;
+let locked = false, msgLock = false, ended = false;
 
 function show(t) {
   msg.setText(t);
@@ -29,7 +60,6 @@ function rumble() {
   o.start(); o.stop(ac.currentTime + 1.5);
 }
 
-// tez jumpscare awaaz
 function scare() {
   const ac = new (window.AudioContext || window.webkitAudioContext)();
   const o = ac.createOscillator(), g = ac.createGain();
@@ -43,20 +73,56 @@ function scare() {
   rumble();
 }
 
+function buildRoom(i) {
+  room = i;
+  const R = ROOMS[i];
+  if (floorG) floorG.destroy();
+  if (item) item.destroy();
+  if (door) door.destroy();
+
+  floorG = scn.add.graphics().setDepth(-1);
+  floorG.fillStyle(R.floor).fillRect(0, 0, 360, 640);
+  floorG.fillStyle(R.line);
+  if (R.tiles) {
+    for (let y = 0; y < 640; y += 40)
+      for (let x = ((y / 40) % 2) * 40; x < 360; x += 80)
+        floorG.fillRect(x, y, 40, 40);
+  } else {
+    for (let y = 0; y < 640; y += 40) floorG.fillRect(0, y, 360, 2);
+  }
+
+  door = scn.add.rectangle(R.door.x, R.door.y, 60, 90, 0x5a3a22).setDepth(1);
+  item = scn.add.rectangle(R.item.x, R.item.y, R.item.w, R.item.h, R.item.color).setDepth(5);
+
+  player.setPosition(R.start[0], R.start[1]);
+  target.set(R.start[0], R.start[1]);
+  ghost.setPosition(R.ghostStart[0], R.ghostStart[1]).setVisible(false);
+
+  picked = false; ghostOn = false; revealing = false;
+  flicker = false; locked = false; msgLock = false;
+  show(R.intro);
+}
+
+function retry() {
+  dead = false;
+  inv[ROOMS[room].item.id] = false;
+  if (ROOMS[room].item.id === 'diya') torchR = 1;
+  buildRoom(room);
+}
+
+function endGame() {
+  ended = true;
+  dark.fill(0x000000, 1);
+  glow.setVisible(false);
+  if (msgTimer) msgTimer.remove();
+  msg.setPosition(180, 320);
+  msg.setText('Tu bahar nikal gaya...\n\nPeeche se aawaz aayi:\n"Beta, kahan ja raha hai?"\n\n(Part 2 khatam. Tap = dobara)');
+  scare();
+}
+
 function create() {
   scn = this;
-  const g = this.add.graphics();
-  g.fillStyle(0x2b1d14).fillRect(0, 0, 360, 640);
-  g.fillStyle(0x3d2a1c);
-  for (let y = 0; y < 640; y += 40) g.fillRect(0, y, 360, 2);
 
-  door = this.add.rectangle(180, 65, 60, 90, 0x5a3a22);
-  key = this.add.rectangle(60, 300, 14, 8, 0xffd54a).setDepth(5);
-
-  player = this.add.circle(180, 560, 12, 0xffcc88);
-  target = new Phaser.Math.Vector2(player.x, player.y);
-
-  // torch ki roshni
   const c = this.textures.createCanvas('light', 220, 220);
   const ctx = c.getContext();
   const gr = ctx.createRadialGradient(110, 110, 10, 110, 110, 110);
@@ -66,6 +132,11 @@ function create() {
   ctx.fillRect(0, 0, 220, 220);
   c.refresh();
 
+  player = this.add.circle(180, 560, 12, 0xffcc88).setDepth(3);
+  target = new Phaser.Math.Vector2(180, 560);
+  ghost = this.add.circle(310, 540, 16, 0xcccccc).setDepth(5).setVisible(false);
+  glow = this.add.image(310, 540, 'light').setAlpha(0.4).setDepth(11).setVisible(false);
+
   light = this.make.image({ key: 'light' }, false).setOrigin(0);
   dark = this.add.renderTexture(0, 0, 360, 640).setOrigin(0, 0).setDepth(10);
 
@@ -74,25 +145,25 @@ function create() {
     align: 'center', wordWrap: { width: 320 }
   }).setOrigin(0.5).setDepth(20);
 
-  // bhoot + uski safed roshni
-  ghost = this.add.circle(310, 540, 16, 0xcccccc).setDepth(5);
-  glow = this.add.image(310, 540, 'light').setAlpha(0.4).setDepth(11).setVisible(false);
-
   this.input.on('pointerdown', p => {
-    if (dead) location.reload();
+    if (ended) location.reload();
+    else if (dead) retry();
     else target.set(p.x, p.y);
   });
 
-  show('Screen pe tap karke chal. Chaabi dhoondh...');
+  buildRoom(0);
 }
 
 function update(t, dt) {
+  if (ended) return;
+  const R = ROOMS[room];
+
   // bhoot peecha karta hai
   if (ghostOn && !dead) {
     const ga = Phaser.Math.Angle.Between(ghost.x, ghost.y, player.x, player.y);
-    ghost.x += Math.cos(ga) * 45 * dt / 1000;
-    ghost.y += Math.sin(ga) * 45 * dt / 1000;
-    if (Phaser.Math.Distance.Between(ghost.x, ghost.y, player.x, player.y) < 22) {
+    ghost.x += Math.cos(ga) * R.ghostSpeed * dt / 1000;
+    ghost.y += Math.sin(ga) * R.ghostSpeed * dt / 1000;
+    if (D(ghost.x, ghost.y, player.x, player.y) < 22) {
       dead = true;
       scn.cameras.main.flash(500, 200, 0, 0);
       scn.cameras.main.shake(500, 0.03);
@@ -102,29 +173,32 @@ function update(t, dt) {
   }
 
   // player chalna
-  const d = Phaser.Math.Distance.Between(player.x, player.y, target.x, target.y);
-  if (d > 4 && !dead) {
+  if (!dead && !locked && D(player.x, player.y, target.x, target.y) > 4) {
     const a = Phaser.Math.Angle.Between(player.x, player.y, target.x, target.y);
     player.x += Math.cos(a) * 100 * dt / 1000;
     player.y += Math.sin(a) * 100 * dt / 1000;
   }
 
-  // chaabi uthana: TURANT jumpscare
-  if (!hasKey && Phaser.Math.Distance.Between(player.x, player.y, key.x, key.y) < 45) {
-    hasKey = true;
-    key.destroy();
+  // item uthana: turant jumpscare
+  if (!picked && !dead && !locked && D(player.x, player.y, item.x, item.y) < 45) {
+    picked = true;
+    inv[R.item.id] = true;
+    item.destroy();
+    if (R.item.id === 'diya') torchR = 1.35;
     flicker = true;
     scare();
     scn.cameras.main.flash(300, 255, 255, 255);
     scn.cameras.main.shake(500, 0.03);
-    show('Peeche se kisi ki saans ki awaaz aayi...');
+    show(R.item.text);
 
     scn.time.delayedCall(1200, () => {
+      if (dead) return;
       flicker = false;
       revealing = true;
+      ghost.setVisible(true);
       rumble();
       show('Wo... wo kya tha wahan?!');
-      scn.time.delayedCall(2500, () => {
+      scn.time.delayedCall(R.reveal, () => {
         revealing = false;
         ghostOn = true;
         show('Wo tere peeche aa raha hai! Bhaag!');
@@ -133,32 +207,40 @@ function update(t, dt) {
   }
 
   // darwaza
-  if (!opened && !dead && Phaser.Math.Distance.Between(player.x, player.y, door.x, door.y) < 85) {
-    if (!hasKey) {
+  if (!locked && !dead && D(player.x, player.y, door.x, door.y) < 85) {
+    if (!inv[R.door.need]) {
       if (!msgLock) {
         msgLock = true;
-        show('Darwaza band hai. Chaabi dhoondni padegi.');
+        show(R.door.lockText);
         scn.time.delayedCall(4000, () => msgLock = false);
       }
     } else {
-      opened = true;
-      ghostOn = false;
-      door.setFillStyle(0x000000);
-      scn.cameras.main.flash(400, 160, 0, 0);
+      locked = true;
+      ghostOn = false; revealing = false;
       scn.cameras.main.shake(400, 0.02);
       rumble();
-      show('Darwaza khul gaya... andar kuch hai. (Part 1 khatam)');
+      if (R.door.next === 'end') {
+        scn.cameras.main.flash(500, 255, 255, 255);
+        scn.time.delayedCall(700, endGame);
+      } else {
+        show('Darwaza khul gaya...');
+        scn.cameras.main.fadeOut(600);
+        scn.time.delayedCall(700, () => {
+          buildRoom(R.door.next);
+          scn.cameras.main.fadeIn(500);
+        });
+      }
     }
   }
 
   // torch + flicker
-  const s = flicker ? Phaser.Math.FloatBetween(0.15, 1) : 1;
+  const s = flicker ? Phaser.Math.FloatBetween(0.15, 1) : torchR;
   light.setScale(s);
   dark.fill(0x000000, 0.96);
   dark.erase(light, player.x - 110 * s, player.y - 110 * s);
 
-  // bhoot ki roshni (intro mein badi, peecha karte waqt halki)
-  const ghostLit = (revealing || ghostOn || dead) && !opened;
+  // bhoot ki roshni
+  const ghostLit = (revealing || ghostOn || dead) && !locked;
   glow.setVisible(ghostLit);
   if (ghostLit) {
     const gs = revealing ? 1 : 0.7;
