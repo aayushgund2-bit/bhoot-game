@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#000}</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.80.1/phaser.min.js"></script>
+</head>
+<body>
+<script>
+let player, target, dark, light;
+
+function create() {
+  const g = this.add.graphics();
+  g.fillStyle(0x2b1d14).fillRect(0, 0, 360, 640);
+  g.fillStyle(0x3d2a1c);
+  for (let y = 0; y < 640; y += 40) g.fillRect(0, y, 360, 2);
+  g.fillStyle(0x5a3a22).fillRect(150, 20, 60, 90); // darwaza
+
+  player = this.add.circle(180, 560, 12, 0xffcc88);
+  target = new Phaser.Math.Vector2(player.x, player.y);
+
+  // torch ki roshni
+  const c = this.textures.createCanvas('light', 220, 220);
+  const ctx = c.getContext();
+  const gr = ctx.createRadialGradient(110, 110, 10, 110, 110, 110);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gr;
+  ctx.fillRect(0, 0, 220, 220);
+  c.refresh();
+
+  light = this.make.image({ key: 'light' }, false).setOrigin(0);
+  dark = this.add.renderTexture(0, 0, 360, 640).setDepth(10);
+
+  this.input.on('pointerdown', p => target.set(p.x, p.y));
+}
+
+function update(t, dt) {
+  const d = Phaser.Math.Distance.Between(player.x, player.y, target.x, target.y);
+  if (d > 4) {
+    const a = Phaser.Math.Angle.Between(player.x, player.y, target.x, target.y);
+    player.x += Math.cos(a) * 100 * dt / 1000;
+    player.y += Math.sin(a) * 100 * dt / 1000;
+  }
+  dark.fill(0x000000, 0.96);
+  dark.erase(light, player.x - 110, player.y - 110);
+}
+
+new Phaser.Game({
+  type: Phaser.AUTO, width: 360, height: 640,
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  backgroundColor: '#000',
+  scene: { create, update }
+});
+</script>
+</body>
+</html>
