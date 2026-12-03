@@ -30,7 +30,7 @@ function create() {
   c.refresh();
 
   light = this.make.image({ key: 'light' }, false).setOrigin(0);
-  dark = this.add.renderTexture(0, 0, 360, 640).setDepth(10);
+  dark = this.add.renderTexture(0, 0, 360, 640).setOrigin(0, 0).setDepth(10);
 
   this.input.on('pointerdown', p => target.set(p.x, p.y));
 }
