@@ -7,6 +7,7 @@
 </head>
 <body>
 <script>
+const GAME_NAME = 'SAAYA';
 const D = Phaser.Math.Distance.Between;
 
 // ===== KAMRE =====
@@ -45,7 +46,7 @@ const ROOMS = [
             lockText: 'Darwaza band hai. Murti ke saamne agarbatti jalani padegi.' },
     ghostStart: [310, 100], ghostSpeed: 65, reveal: 1500,
     intro: 'Purana mandir. Maachis aur agarbatti dhoondh.',
-    endText: 'Tu mandir se bahar nikal gaya...\n\nDoor kahin se ghungroo ki awaaz aayi.\n\n(Part 3 khatam. Tap = dobara)'
+    endText: 'Tu mandir se bahar nikal gaya...\n\nDoor kahin se ghungroo ki awaaz aayi.\n\n(Part 3 khatam. Tap = menu)'
   }
 ];
 
@@ -56,6 +57,8 @@ let inv = {};
 let ghostOn = false, dead = false, revealing = false, flicker = false;
 let locked = false, msgLock = false, ended = false;
 let stepT = 0, hb = 0;
+let state = 'title', ui = [], soundOn = true, soundBtn;
+let startedAt = 0, deadAt = 0, endedAt = 0, bigFace = null;
 
 // ===== AWAAZ =====
 let AC, master, noiseBuf, crickSwitch;
@@ -63,7 +66,7 @@ let AC, master, noiseBuf, crickSwitch;
 function audioInit() {
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   AC = new (window.AudioContext || window.webkitAudioContext)();
-  master = AC.createGain(); master.gain.value = 0.9; master.connect(AC.destination);
+  master = AC.createGain(); master.gain.value = soundOn ? 0.9 : 0; master.connect(AC.destination);
 
   const len = AC.sampleRate * 2;
   noiseBuf = AC.createBuffer(1, len, AC.sampleRate);
@@ -89,7 +92,7 @@ function audioInit() {
   co.connect(cg); cg.connect(crickSwitch); crickSwitch.connect(master);
   co.start(); mod.start();
   setInterval(() => {
-    const on = !ghostOn && !dead && Math.random() < 0.6;
+    const on = state === 'play' && !ghostOn && !dead && Math.random() < 0.6;
     crickSwitch.gain.setTargetAtTime(on ? 1 : 0, AC.currentTime, 0.3);
   }, 3000);
 }
@@ -117,7 +120,7 @@ function noiseBurst(dur, freq, vol) {
   s.start(); s.stop(AC.currentTime + dur);
 }
 
-function rumble() { tone('sawtooth', 70, 30, 1.5, 0.4); }
+function rumble() { tone('sawtooth', 110, 45, 1.5, 0.4); }
 function scare() {
   tone('square', 900, 120, 0.8, 0.5);
   tone('sawtooth', 1300, 200, 0.6, 0.25);
@@ -125,9 +128,16 @@ function scare() {
   rumble();
 }
 function step() { noiseBurst(0.08, 500, 0.25); }
+
+// phone speaker pe bhi sunai dene wali dhadkan
+function thump(v) {
+  tone('triangle', 180, 70, 0.18, v);
+  noiseBurst(0.09, 700, v * 0.55);
+}
 function heartbeat() {
-  tone('sine', 60, 40, 0.15, 0.6);
-  setTimeout(() => tone('sine', 55, 35, 0.15, 0.45), 180);
+  thump(0.9);
+  setTimeout(() => thump(0.6), 170);
+  scn.cameras.main.shake(90, 0.004);
 }
 function creak() {
   tone('sawtooth', 150, 90, 0.9, 0.12);
@@ -140,6 +150,131 @@ function bell() {
 }
 function chime() { tone('triangle', 600, 900, 0.2, 0.2); }
 function whisper() { noiseBurst(1.5, 2500, 0.15); }
+
+// ===== BHOOT KI SHAKAL =====
+function makeGhostTex(s) {
+  const K = 2;
+  const g = s.make.graphics({ x: 0, y: 0, add: false });
+  const E = (x, y, w, h) => g.fillEllipse(x * K, y * K, w * K, h * K);
+  const P = pts => g.fillPoints(pts.map(p => new Phaser.Geom.Point(p[0] * K, p[1] * K)), true);
+
+  // safed saari
+  g.fillStyle(0xe6e2d6);
+  P([[14,34],[34,34],[44,78],[39,72],[34,79],[29,72],[24,79],[19,72],[14,79],[9,72],[4,78]]);
+  g.fillStyle(0x8a0000);
+  P([[14,34],[21,34],[28,78],[20,75]]);
+
+  // kaale baal
+  g.fillStyle(0x050505);
+  E(24, 20, 40, 36);
+  P([[4,22],[16,26],[10,76],[2,70]]);
+  P([[44,22],[32,26],[38,76],[46,70]]);
+
+  // chehra
+  g.fillStyle(0xcfcfc0); E(24, 22, 20, 26);
+
+  // aankhein
+  g.fillStyle(0x000000); E(18, 20, 7, 10); E(30, 20, 7, 10);
+  g.fillStyle(0xff1111); E(18, 21, 2.5, 2.5); E(30, 21, 2.5, 2.5);
+
+  // mooh + daant + khoon
+  g.fillStyle(0x000000); E(24, 31, 8, 12);
+  g.fillStyle(0xdddddd);
+  for (let i = 0; i < 4; i++) g.fillRect((21 + i * 2) * K, 25.5 * K, 1.4 * K, 2 * K);
+  g.fillStyle(0x7a0000); g.fillRect(23.2 * K, 36 * K, 1.6 * K, 16 * K);
+
+  // baalon ki lattein chehre par
+  g.lineStyle(1.5 * K, 0x000000, 1);
+  g.lineBetween(14 * K, 12 * K, 19 * K, 30 * K);
+  g.lineBetween(34 * K, 12 * K, 30 * K, 28 * K);
+
+  g.generateTexture('ghostTex', 48 * K, 80 * K);
+  g.destroy();
+}
+
+// ===== MENU =====
+function clearUI() {
+  scn.tweens.killAll();
+  ui.forEach(o => o.destroy());
+  ui = [];
+}
+
+function btn(y, label, cb) {
+  const b = scn.add.text(180, y, label, {
+    fontFamily: 'Georgia, serif', fontSize: '22px', color: '#ffffff',
+    backgroundColor: '#3a0000', padding: { x: 18, y: 10 }
+  }).setOrigin(0.5).setDepth(50).setInteractive();
+  b.on('pointerdown', () => { audioInit(); chime(); cb(); });
+  ui.push(b);
+  return b;
+}
+
+function showTitle() {
+  clearUI();
+  state = 'title';
+  ui.push(scn.add.rectangle(180, 320, 360, 640, 0x000000).setDepth(40));
+
+  const tg = scn.add.image(180, 430, 'ghostTex').setScale(4.5).setAlpha(0.05).setDepth(41);
+  ui.push(tg);
+  scn.tweens.add({ targets: tg, alpha: { from: 0.03, to: 0.3 },
+    duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+  const t = scn.add.text(180, 140, GAME_NAME, {
+    fontFamily: 'Georgia, serif', fontSize: '72px', color: '#b30000',
+    stroke: '#000000', strokeThickness: 6
+  }).setOrigin(0.5).setDepth(50);
+  ui.push(t);
+  scn.tweens.add({ targets: t, alpha: { from: 1, to: 0.5 },
+    duration: 140, yoyo: true, repeat: -1, repeatDelay: 1400 });
+
+  ui.push(scn.add.text(180, 205, 'Ek Indian Horror Game', {
+    fontFamily: 'Georgia, serif', fontSize: '16px', color: '#999999'
+  }).setOrigin(0.5).setDepth(50));
+
+  btn(330, 'KHEL SHURU', startGame);
+  btn(400, 'KAISE KHELEIN', showHowTo);
+  soundBtn = btn(470, 'AWAAZ: ' + (soundOn ? 'ON' : 'OFF'), () => {
+    soundOn = !soundOn;
+    if (master) master.gain.value = soundOn ? 0.9 : 0;
+    soundBtn.setText('AWAAZ: ' + (soundOn ? 'ON' : 'OFF'));
+  });
+
+  ui.push(scn.add.text(180, 588, 'Aayush Gund Games', {
+    fontFamily: 'Georgia, serif', fontSize: '18px', color: '#888888'
+  }).setOrigin(0.5).setDepth(50));
+  ui.push(scn.add.text(180, 614, 'v0.3 beta', {
+    fontSize: '12px', color: '#555555'
+  }).setOrigin(0.5).setDepth(50));
+}
+
+function showHowTo() {
+  clearUI();
+  state = 'howto';
+  ui.push(scn.add.rectangle(180, 320, 360, 640, 0x000000).setDepth(40));
+  ui.push(scn.add.text(180, 110, 'KAISE KHELEIN', {
+    fontFamily: 'Georgia, serif', fontSize: '30px', color: '#b30000'
+  }).setOrigin(0.5).setDepth(50));
+  ui.push(scn.add.text(180, 300,
+    '- Screen pe tap kar, wahan chalega\n\n' +
+    '- Andhere mein sirf torch ki roshni hai\n\n' +
+    '- Cheezein dhoondh, darwaze khol\n\n' +
+    '- Bhoot dikhe toh BHAAG!\n\n' +
+    '- Awaaz on rakh, earphone best', {
+      fontFamily: 'Georgia, serif', fontSize: '18px', color: '#cccccc',
+      align: 'center', wordWrap: { width: 300 }
+  }).setOrigin(0.5).setDepth(50));
+  btn(520, 'WAPAS', showTitle);
+}
+
+function startGame() {
+  clearUI();
+  state = 'play';
+  startedAt = scn.time.now;
+  inv = {}; torchR = 1;
+  dead = false; ended = false;
+  msg.setPosition(180, 600);
+  buildRoom(0);
+}
 
 // ===== GAME =====
 function show(t) {
@@ -195,6 +330,7 @@ function buildRoom(i) {
 
 function retry() {
   dead = false;
+  if (bigFace) { bigFace.destroy(); bigFace = null; }
   const R = ROOMS[room];
   R.items.forEach(m => { inv[m.id] = false; if (m.id === 'diya') torchR = 1; });
   if (R.altar) inv.lit = false;
@@ -203,6 +339,7 @@ function retry() {
 
 function endGame(text) {
   ended = true;
+  endedAt = scn.time.now;
   dark.fill(0x000000, 1);
   glow.setVisible(false);
   if (msgTimer) msgTimer.remove();
@@ -254,6 +391,17 @@ function lightAltar() {
   show('Agarbatti jali... ghanti baji... bhoot gayab! Par murti ki aankhein tujhe dekh rahi hain.');
 }
 
+function caught() {
+  dead = true;
+  deadAt = scn.time.now;
+  scn.cameras.main.flash(500, 200, 0, 0);
+  scn.cameras.main.shake(500, 0.03);
+  scare();
+  bigFace = scn.add.image(180, 330, 'ghostTex').setScale(3).setDepth(30);
+  scn.tweens.add({ targets: bigFace, scale: 4.2, duration: 350, ease: 'Quad.easeIn' });
+  show('Usne tujhe pakad liya... Tap karke dobara try kar.');
+}
+
 function create() {
   scn = this;
 
@@ -266,9 +414,11 @@ function create() {
   ctx.fillRect(0, 0, 220, 220);
   c.refresh();
 
+  makeGhostTex(this);
+
   player = this.add.circle(180, 560, 12, 0xffcc88).setDepth(3);
   target = new Phaser.Math.Vector2(180, 560);
-  ghost = this.add.circle(310, 540, 16, 0xcccccc).setDepth(5).setVisible(false);
+  ghost = this.add.image(310, 540, 'ghostTex').setScale(0.5).setDepth(5).setVisible(false);
   glow = this.add.image(310, 540, 'light').setAlpha(0.4).setDepth(11).setVisible(false);
 
   light = this.make.image({ key: 'light' }, false).setOrigin(0);
@@ -277,37 +427,40 @@ function create() {
   msg = this.add.text(180, 600, '', {
     fontSize: '18px', color: '#ffffff', backgroundColor: '#000000',
     align: 'center', wordWrap: { width: 320 }
-  }).setOrigin(0.5).setDepth(20);
+  }).setOrigin(0.5).setDepth(35);
 
   this.input.on('pointerdown', p => {
     audioInit();
-    if (ended) location.reload();
-    else if (dead) retry();
-    else target.set(p.x, p.y);
+    if (state !== 'play') return;
+    if (scn.time.now - startedAt < 400) return;
+    if (ended) {
+      if (scn.time.now - endedAt > 1500) location.reload();
+    } else if (dead) {
+      if (scn.time.now - deadAt > 1200) retry();
+    } else {
+      target.set(p.x, p.y);
+    }
   });
 
-  buildRoom(0);
+  showTitle();
 }
 
 function update(t, dt) {
-  if (ended) return;
+  if (state !== 'play' || ended) return;
   const R = ROOMS[room];
 
-  // bhoot peecha + dil ki dhadkan
+  // bhoot peecha + dhadkan
   if (ghostOn && !dead) {
     const ga = Phaser.Math.Angle.Between(ghost.x, ghost.y, player.x, player.y);
     ghost.x += Math.cos(ga) * R.ghostSpeed * dt / 1000;
     ghost.y += Math.sin(ga) * R.ghostSpeed * dt / 1000;
+    ghost.angle = Math.sin(t / 120) * 5;
     const gd = D(ghost.x, ghost.y, player.x, player.y);
     if (gd < 22) {
-      dead = true;
-      scn.cameras.main.flash(500, 200, 0, 0);
-      scn.cameras.main.shake(500, 0.03);
-      scare();
-      show('Usne tujhe pakad liya... Tap karke dobara try kar.');
+      caught();
     } else {
       hb += dt;
-      if (gd < 220 && hb > 350 + gd * 4) { hb = 0; heartbeat(); }
+      if (gd < 330 && hb > 300 + gd * 2) { hb = 0; heartbeat(); }
     }
   }
 
