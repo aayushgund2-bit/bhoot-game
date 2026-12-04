@@ -34,8 +34,8 @@ function clearUI() {
 
 function btn(y, label, cb) {
   const b = scn.add.text(180, y, label, {
-    fontFamily: 'Georgia, serif', fontSize: '22px', color: '#ffffff',
-    backgroundColor: '#3a0000', padding: { x: 18, y: 10 }
+    fontFamily: 'Georgia, serif', fontSize: '20px', color: '#ffffff',
+    backgroundColor: '#3a0000', padding: { x: 18, y: 8 }
   }).setOrigin(0.5).setDepth(50).setInteractive();
   b.on('pointerdown', () => { audioInit(); chime(); cb(); });
   ui.push(b);
@@ -52,7 +52,7 @@ function showTitle() {
   scn.tweens.add({ targets: tg, alpha: { from: 0.03, to: 0.3 },
     duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
-  const t = scn.add.text(180, 140, GAME_NAME, {
+  const t = scn.add.text(180, 130, GAME_NAME, {
     fontFamily: 'Georgia, serif', fontSize: '72px', color: '#b30000',
     stroke: '#000000', strokeThickness: 6
   }).setOrigin(0.5).setDepth(50);
@@ -60,22 +60,29 @@ function showTitle() {
   scn.tweens.add({ targets: t, alpha: { from: 1, to: 0.5 },
     duration: 140, yoyo: true, repeat: -1, repeatDelay: 1400 });
 
-  ui.push(scn.add.text(180, 205, 'Ek Indian Horror Game', {
+  ui.push(scn.add.text(180, 190, 'Ek Indian Horror Game', {
     fontFamily: 'Georgia, serif', fontSize: '16px', color: '#999999'
   }).setOrigin(0.5).setDepth(50));
 
-  btn(330, 'KHEL SHURU', startGame);
-  btn(400, 'KAISE KHELEIN', showHowTo);
-  soundBtn = btn(470, 'AWAAZ: ' + (soundOn ? 'ON' : 'OFF'), () => {
+  let y = 262;
+  const add = (label, cb) => { const b = btn(y, label, cb); y += 56; return b; };
+
+  if (hasSave()) add('CONTINUE: ' + ROOM_NAMES[loadSave().room], continueGame);
+  add('NAYA KHEL', startGame);
+  add('TEASER', playTeaser);
+  add('KAISE KHELEIN', showHowTo);
+  const cb = add(ctrlLabel(), () => { toggleCtrl(); cb.setText(ctrlLabel()); });
+  const sb = add('AWAAZ: ' + (soundOn ? 'ON' : 'OFF'), () => {
     soundOn = !soundOn;
+    saveSettings();
     if (master) master.gain.value = soundOn ? 0.9 : 0;
-    soundBtn.setText('AWAAZ: ' + (soundOn ? 'ON' : 'OFF'));
+    sb.setText('AWAAZ: ' + (soundOn ? 'ON' : 'OFF'));
   });
 
   ui.push(scn.add.text(180, 588, 'Aayush Gund Games', {
     fontFamily: 'Georgia, serif', fontSize: '18px', color: '#888888'
   }).setOrigin(0.5).setDepth(50));
-  ui.push(scn.add.text(180, 614, 'v0.4 beta', {
+  ui.push(scn.add.text(180, 614, 'v0.5 beta', {
     fontSize: '12px', color: '#555555'
   }).setOrigin(0.5).setDepth(50));
 }
@@ -88,7 +95,7 @@ function showHowTo() {
     fontFamily: 'Georgia, serif', fontSize: '30px', color: '#b30000'
   }).setOrigin(0.5).setDepth(50));
   ui.push(scn.add.text(180, 300,
-    '- Screen pe tap kar, wahan chalega\n\n' +
+    '- Screen pe ungli rakh, joystick aayega.\nGhuma ke chal\n\n' +
     '- Andhere mein sirf torch ki roshni hai\n\n' +
     '- Halki chamakti cheez = koi item\n\n' +
     '- Bhoot dikhe toh BHAAG!\n\n' +
@@ -107,4 +114,4 @@ function startGame() {
   dead = false; ended = false; endReady = false;
   msg.setPosition(180, 600).setFontSize(18);
   buildRoom(0);
-}
+    }
