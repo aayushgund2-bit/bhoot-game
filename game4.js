@@ -25,14 +25,22 @@ function create() {
     align: 'center', wordWrap: { width: 320 }
   }).setOrigin(0.5).setDepth(35);
 
+  initJoystick(this);
+
   this.input.on('pointerdown', p => {
     audioInit();
+    if (state === 'teaser') {
+      if (scn.time.now - teaserAt > 800) { stopTeaser(); showTitle(); }
+      return;
+    }
     if (state !== 'play') return;
     if (scn.time.now - startedAt < 400) return;
     if (ended) {
       if (endReady) location.reload();
     } else if (dead) {
       if (scn.time.now - deadAt > 1200) retry();
+    } else if (ctrl === 'joy') {
+      joyStart(p);
     } else {
       target.set(p.x, p.y);
     }
@@ -59,13 +67,7 @@ function update(t, dt) {
     }
   }
 
-  if (!dead && !locked && D(player.x, player.y, target.x, target.y) > 4) {
-    const a = Phaser.Math.Angle.Between(player.x, player.y, target.x, target.y);
-    player.x += Math.cos(a) * 100 * dt / 1000;
-    player.y += Math.sin(a) * 100 * dt / 1000;
-    stepT += dt;
-    if (stepT > 340) { stepT = 0; step(); }
-  }
+  movePlayer(dt);
 
   if (!dead && !locked) {
     for (const o of itemObjs) {
