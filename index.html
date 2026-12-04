@@ -9,76 +9,153 @@
 <script>
 const D = Phaser.Math.Distance.Between;
 
-// ===== KAMRE (naya kamra banana ho toh yahan entry add kar) =====
+// ===== KAMRE =====
 const ROOMS = [
   {
-    name: 'Dadi ka kamra',
     floor: 0x2b1d14, line: 0x3d2a1c, tiles: false,
     start: [180, 560],
-    item: { id: 'key', x: 60, y: 300, w: 14, h: 8, color: 0xffd54a,
-            text: 'Ek purani zang lagi chaabi mili...' },
+    items: [{ id: 'key', x: 60, y: 300, w: 14, h: 8, color: 0xffd54a,
+              text: 'Ek purani zang lagi chaabi mili...' }],
     door: { x: 180, y: 65, need: 'key', next: 1,
             lockText: 'Darwaza band hai. Chaabi dhoondni padegi.' },
     ghostStart: [310, 540], ghostSpeed: 45, reveal: 2500,
     intro: 'Dadi ka kamra. Tap karke chal. Chaabi dhoondh...'
   },
   {
-    name: 'Rasoi',
     floor: 0x3a1a14, line: 0x4d241b, tiles: true,
     start: [180, 570],
-    item: { id: 'diya', x: 300, y: 330, w: 12, h: 12, color: 0xff9933,
-            text: 'Ek diya mila. Roshni badh gayi...' },
-    door: { x: 180, y: 65, need: 'diya', next: 'end',
+    items: [{ id: 'diya', x: 300, y: 330, w: 12, h: 12, color: 0xff9933,
+              text: 'Ek diya mila. Roshni badh gayi...' }],
+    door: { x: 180, y: 65, need: 'diya', next: 2,
             lockText: 'Andhere mein bahar ka darwaza nahi dikhta. Diya dhoondh...' },
     ghostStart: [50, 100], ghostSpeed: 60, reveal: 1500,
     intro: 'Rasoi... yahan se bahar nikalna hai.'
+  },
+  {
+    floor: 0x33200f, line: 0x4a2f14, tiles: true,
+    start: [180, 570],
+    items: [
+      { id: 'maachis', x: 70, y: 200, w: 10, h: 14, color: 0xcc3333,
+        text: 'Ek maachis ki dibbi mili...' },
+      { id: 'agarbatti', x: 290, y: 450, w: 4, h: 22, color: 0xc9a46a,
+        text: 'Agarbatti ke packet mile...' }
+    ],
+    altar: { x: 180, y: 300 },
+    door: { x: 180, y: 65, need: 'lit', next: 'end',
+            lockText: 'Darwaza band hai. Murti ke saamne agarbatti jalani padegi.' },
+    ghostStart: [310, 100], ghostSpeed: 65, reveal: 1500,
+    intro: 'Purana mandir. Maachis aur agarbatti dhoondh.',
+    endText: 'Tu mandir se bahar nikal gaya...\n\nDoor kahin se ghungroo ki awaaz aayi.\n\n(Part 3 khatam. Tap = dobara)'
   }
 ];
 
 let scn, player, target, dark, light, msg, ghost, glow, msgTimer;
-let floorG, item, door;
-let room = 0, picked = false, torchR = 1;
-let inv = { key: false, diya: false };
+let floorG, door, altarGlow, itemObjs = [], decor = [];
+let room = 0, torchR = 1, ghostStarted = false;
+let inv = {};
 let ghostOn = false, dead = false, revealing = false, flicker = false;
 let locked = false, msgLock = false, ended = false;
+let stepT = 0, hb = 0;
 
+// ===== AWAAZ =====
+let AC, master, noiseBuf, crickSwitch;
+
+function audioInit() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  master = AC.createGain(); master.gain.value = 0.9; master.connect(AC.destination);
+
+  const len = AC.sampleRate * 2;
+  noiseBuf = AC.createBuffer(1, len, AC.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+  // hawa
+  const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 350;
+  const wg = AC.createGain(); wg.gain.value = 0.07;
+  src.connect(lp); lp.connect(wg); wg.connect(master); src.start();
+  const lfo = AC.createOscillator(); lfo.frequency.value = 0.15;
+  const lg = AC.createGain(); lg.gain.value = 0.04;
+  lfo.connect(lg); lg.connect(wg.gain); lfo.start();
+
+  // jhingur
+  const co = AC.createOscillator(); co.frequency.value = 4300;
+  const cg = AC.createGain(); cg.gain.value = 0.008;
+  const mod = AC.createOscillator(); mod.type = 'square'; mod.frequency.value = 14;
+  const mg = AC.createGain(); mg.gain.value = 0.008;
+  crickSwitch = AC.createGain(); crickSwitch.gain.value = 0;
+  mod.connect(mg); mg.connect(cg.gain);
+  co.connect(cg); cg.connect(crickSwitch); crickSwitch.connect(master);
+  co.start(); mod.start();
+  setInterval(() => {
+    const on = !ghostOn && !dead && Math.random() < 0.6;
+    crickSwitch.gain.setTargetAtTime(on ? 1 : 0, AC.currentTime, 0.3);
+  }, 3000);
+}
+
+function tone(type, f1, f2, dur, vol) {
+  if (!AC) return;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f1, AC.currentTime);
+  if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, AC.currentTime + dur);
+  g.gain.setValueAtTime(vol, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+  o.connect(g); g.connect(master);
+  o.start(); o.stop(AC.currentTime + dur);
+}
+
+function noiseBurst(dur, freq, vol) {
+  if (!AC) return;
+  const s = AC.createBufferSource(); s.buffer = noiseBuf;
+  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+  const g = AC.createGain();
+  g.gain.setValueAtTime(vol, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+  s.connect(f); f.connect(g); g.connect(master);
+  s.start(); s.stop(AC.currentTime + dur);
+}
+
+function rumble() { tone('sawtooth', 70, 30, 1.5, 0.4); }
+function scare() {
+  tone('square', 900, 120, 0.8, 0.5);
+  tone('sawtooth', 1300, 200, 0.6, 0.25);
+  noiseBurst(0.8, 3000, 0.5);
+  rumble();
+}
+function step() { noiseBurst(0.08, 500, 0.25); }
+function heartbeat() {
+  tone('sine', 60, 40, 0.15, 0.6);
+  setTimeout(() => tone('sine', 55, 35, 0.15, 0.45), 180);
+}
+function creak() {
+  tone('sawtooth', 150, 90, 0.9, 0.12);
+  setTimeout(() => tone('sawtooth', 110, 200, 0.6, 0.1), 300);
+}
+function bell() {
+  tone('sine', 880, 880, 3, 0.3);
+  tone('sine', 1760, 1760, 2, 0.12);
+  tone('sine', 2640, 2640, 1.2, 0.06);
+}
+function chime() { tone('triangle', 600, 900, 0.2, 0.2); }
+function whisper() { noiseBurst(1.5, 2500, 0.15); }
+
+// ===== GAME =====
 function show(t) {
   msg.setText(t);
   if (msgTimer) msgTimer.remove();
   msgTimer = scn.time.delayedCall(4000, () => msg.setText(''));
 }
 
-function rumble() {
-  const ac = new (window.AudioContext || window.webkitAudioContext)();
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.type = 'sawtooth';
-  o.frequency.setValueAtTime(70, ac.currentTime);
-  o.frequency.exponentialRampToValueAtTime(30, ac.currentTime + 1.5);
-  g.gain.setValueAtTime(0.4, ac.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 1.5);
-  o.connect(g); g.connect(ac.destination);
-  o.start(); o.stop(ac.currentTime + 1.5);
-}
-
-function scare() {
-  const ac = new (window.AudioContext || window.webkitAudioContext)();
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.type = 'square';
-  o.frequency.setValueAtTime(900, ac.currentTime);
-  o.frequency.exponentialRampToValueAtTime(120, ac.currentTime + 0.7);
-  g.gain.setValueAtTime(0.5, ac.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.8);
-  o.connect(g); g.connect(ac.destination);
-  o.start(); o.stop(ac.currentTime + 0.8);
-  rumble();
-}
-
 function buildRoom(i) {
   room = i;
   const R = ROOMS[i];
   if (floorG) floorG.destroy();
-  if (item) item.destroy();
   if (door) door.destroy();
+  itemObjs.forEach(o => o.destroy()); itemObjs = [];
+  decor.forEach(o => o.destroy()); decor = [];
+  altarGlow = null;
 
   floorG = scn.add.graphics().setDepth(-1);
   floorG.fillStyle(R.floor).fillRect(0, 0, 360, 640);
@@ -92,32 +169,89 @@ function buildRoom(i) {
   }
 
   door = scn.add.rectangle(R.door.x, R.door.y, 60, 90, 0x5a3a22).setDepth(1);
-  item = scn.add.rectangle(R.item.x, R.item.y, R.item.w, R.item.h, R.item.color).setDepth(5);
+
+  R.items.forEach(m => {
+    const o = scn.add.rectangle(m.x, m.y, m.w, m.h, m.color).setDepth(5);
+    o.meta = m;
+    itemObjs.push(o);
+  });
+
+  if (R.altar) {
+    decor.push(scn.add.rectangle(R.altar.x, R.altar.y + 10, 60, 30, 0x8a6a3a).setDepth(1));
+    decor.push(scn.add.circle(R.altar.x, R.altar.y - 14, 14, 0xb08a4a).setDepth(1));
+    altarGlow = scn.add.image(R.altar.x, R.altar.y, 'light')
+      .setTint(0xff9933).setAlpha(0.5).setDepth(11).setVisible(false);
+    decor.push(altarGlow);
+  }
 
   player.setPosition(R.start[0], R.start[1]);
   target.set(R.start[0], R.start[1]);
   ghost.setPosition(R.ghostStart[0], R.ghostStart[1]).setVisible(false);
 
-  picked = false; ghostOn = false; revealing = false;
+  ghostStarted = false; ghostOn = false; revealing = false;
   flicker = false; locked = false; msgLock = false;
   show(R.intro);
 }
 
 function retry() {
   dead = false;
-  inv[ROOMS[room].item.id] = false;
-  if (ROOMS[room].item.id === 'diya') torchR = 1;
+  const R = ROOMS[room];
+  R.items.forEach(m => { inv[m.id] = false; if (m.id === 'diya') torchR = 1; });
+  if (R.altar) inv.lit = false;
   buildRoom(room);
 }
 
-function endGame() {
+function endGame(text) {
   ended = true;
   dark.fill(0x000000, 1);
   glow.setVisible(false);
   if (msgTimer) msgTimer.remove();
   msg.setPosition(180, 320);
-  msg.setText('Tu bahar nikal gaya...\n\nPeeche se aawaz aayi:\n"Beta, kahan ja raha hai?"\n\n(Part 2 khatam. Tap = dobara)');
+  msg.setText(text);
   scare();
+}
+
+function pickItem(o) {
+  const R = ROOMS[room], m = o.meta, r0 = room;
+  inv[m.id] = true;
+  o.destroy();
+  if (m.id === 'diya') torchR = 1.35;
+
+  if (!ghostStarted) {
+    ghostStarted = true;
+    flicker = true;
+    scare();
+    scn.cameras.main.flash(300, 255, 255, 255);
+    scn.cameras.main.shake(500, 0.03);
+    show(m.text);
+    scn.time.delayedCall(1200, () => {
+      if (dead || room !== r0) return;
+      flicker = false;
+      revealing = true;
+      ghost.setVisible(true);
+      rumble(); whisper();
+      show('Wo... wo kya tha wahan?!');
+      scn.time.delayedCall(R.reveal, () => {
+        if (dead || room !== r0) return;
+        revealing = false;
+        ghostOn = true;
+        show('Wo tere peeche aa raha hai! Bhaag!');
+      });
+    });
+  } else {
+    chime();
+    scn.cameras.main.shake(250, 0.012);
+    show(m.text);
+  }
+}
+
+function lightAltar() {
+  inv.lit = true;
+  ghostOn = false; revealing = false;
+  ghost.setVisible(false);
+  bell();
+  scn.cameras.main.flash(500, 255, 170, 60);
+  show('Agarbatti jali... ghanti baji... bhoot gayab! Par murti ki aankhein tujhe dekh rahi hain.');
 }
 
 function create() {
@@ -146,6 +280,7 @@ function create() {
   }).setOrigin(0.5).setDepth(20);
 
   this.input.on('pointerdown', p => {
+    audioInit();
     if (ended) location.reload();
     else if (dead) retry();
     else target.set(p.x, p.y);
@@ -158,52 +293,49 @@ function update(t, dt) {
   if (ended) return;
   const R = ROOMS[room];
 
-  // bhoot peecha karta hai
+  // bhoot peecha + dil ki dhadkan
   if (ghostOn && !dead) {
     const ga = Phaser.Math.Angle.Between(ghost.x, ghost.y, player.x, player.y);
     ghost.x += Math.cos(ga) * R.ghostSpeed * dt / 1000;
     ghost.y += Math.sin(ga) * R.ghostSpeed * dt / 1000;
-    if (D(ghost.x, ghost.y, player.x, player.y) < 22) {
+    const gd = D(ghost.x, ghost.y, player.x, player.y);
+    if (gd < 22) {
       dead = true;
       scn.cameras.main.flash(500, 200, 0, 0);
       scn.cameras.main.shake(500, 0.03);
       scare();
       show('Usne tujhe pakad liya... Tap karke dobara try kar.');
+    } else {
+      hb += dt;
+      if (gd < 220 && hb > 350 + gd * 4) { hb = 0; heartbeat(); }
     }
   }
 
-  // player chalna
+  // player chalna + kadmon ki awaaz
   if (!dead && !locked && D(player.x, player.y, target.x, target.y) > 4) {
     const a = Phaser.Math.Angle.Between(player.x, player.y, target.x, target.y);
     player.x += Math.cos(a) * 100 * dt / 1000;
     player.y += Math.sin(a) * 100 * dt / 1000;
+    stepT += dt;
+    if (stepT > 340) { stepT = 0; step(); }
   }
 
-  // item uthana: turant jumpscare
-  if (!picked && !dead && !locked && D(player.x, player.y, item.x, item.y) < 45) {
-    picked = true;
-    inv[R.item.id] = true;
-    item.destroy();
-    if (R.item.id === 'diya') torchR = 1.35;
-    flicker = true;
-    scare();
-    scn.cameras.main.flash(300, 255, 255, 255);
-    scn.cameras.main.shake(500, 0.03);
-    show(R.item.text);
+  // items uthana
+  if (!dead && !locked) {
+    for (const o of itemObjs) {
+      if (o.active && D(player.x, player.y, o.x, o.y) < 45) pickItem(o);
+    }
+  }
 
-    scn.time.delayedCall(1200, () => {
-      if (dead) return;
-      flicker = false;
-      revealing = true;
-      ghost.setVisible(true);
-      rumble();
-      show('Wo... wo kya tha wahan?!');
-      scn.time.delayedCall(R.reveal, () => {
-        revealing = false;
-        ghostOn = true;
-        show('Wo tere peeche aa raha hai! Bhaag!');
-      });
-    });
+  // murti (puzzle)
+  if (R.altar && !inv.lit && !dead && !locked &&
+      D(player.x, player.y, R.altar.x, R.altar.y) < 55) {
+    if (inv.maachis && inv.agarbatti) lightAltar();
+    else if (!msgLock) {
+      msgLock = true;
+      show('Murti ke saamne agarbatti jalani hai. Maachis aur agarbatti dhoondh.');
+      scn.time.delayedCall(4000, () => msgLock = false);
+    }
   }
 
   // darwaza
@@ -218,10 +350,10 @@ function update(t, dt) {
       locked = true;
       ghostOn = false; revealing = false;
       scn.cameras.main.shake(400, 0.02);
-      rumble();
+      creak();
       if (R.door.next === 'end') {
         scn.cameras.main.flash(500, 255, 255, 255);
-        scn.time.delayedCall(700, endGame);
+        scn.time.delayedCall(700, () => endGame(R.endText));
       } else {
         show('Darwaza khul gaya...');
         scn.cameras.main.fadeOut(600);
@@ -238,6 +370,13 @@ function update(t, dt) {
   light.setScale(s);
   dark.fill(0x000000, 0.96);
   dark.erase(light, player.x - 110 * s, player.y - 110 * s);
+
+  // murti ki roshni
+  if (altarGlow) altarGlow.setVisible(!!inv.lit);
+  if (R.altar && inv.lit) {
+    light.setScale(0.9);
+    dark.erase(light, R.altar.x - 99, R.altar.y - 99);
+  }
 
   // bhoot ki roshni
   const ghostLit = (revealing || ghostOn || dead) && !locked;
